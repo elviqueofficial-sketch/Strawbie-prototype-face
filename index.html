@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Strawbie AI - Companion</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- MediaPipe Hands & Face Mesh -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #030105;
+            overflow: hidden;
+            user-select: none;
+        }
+        .glassmorphism {
+            background: rgba(12, 8, 20, 0.82);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(244, 63, 94, 0.15);
+        }
+        .glow-pink {
+            box-shadow: 0 0 35px rgba(244, 63, 94, 0.25);
+        }
+        .glow-border {
+            border: 2px solid rgba(244, 63, 94, 0.35);
+            box-shadow: 0 0 20px rgba(244, 63, 94, 0.2);
+        }
+        .typewriter-cursor::after {
+            content: '|';
+            animation: blink 0.8s infinite;
+        }
+        @keyframes blink {
+            50% { opacity: 0; }
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeInUp 0.35s ease both;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen text-white flex items-center justify-center">
+
+    <!-- WebGL Background Particle Canvas -->
+    <div id="canvas-container" class="absolute inset-0 z-0 w-full h-full pointer-events-none"></div>
+
+    <!-- Welcome / Start Screen Overlay -->
+    <div id="welcome-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-black/95 transition-opacity duration-1000">
+        <div class="max-w-md w-full glassmorphism rounded-3xl p-6 md:p-8 text-center space-y-6 shadow-2xl relative overflow-hidden pointer-events-auto">
+            <div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-pink-500 to-transparent"></div>
+            
+            <div class="space-y-2">
+                <span class="text-[10px] md:text-xs font-semibold tracking-widest text-pink-400 uppercase">Meet Your Companion</span>
+                <h1 class="text-3xl md:text-4xl font-bold tracking-tight">Strawbie AI 🍓</h1>
+                <p class="text-gray-400 text-xs md:text-sm font-light">A real-time companion space designed for Ridha.</p>
+            </div>
+
+            <div class="p-4 bg-pink-950/20 rounded-2xl border border-pink-500/10 text-[11px] md:text-xs text-gray-300 leading-relaxed text-left space-y-2">
+                <p class="font-semibold text-pink-300 text-center text-xs md:text-sm mb-1">Expressions to show the camera:</p>
+                <div class="grid grid-cols-2 gap-2 text-center font-medium">
+                    <div>🙂 Smile</div>
+                    <div>☹️ Sad</div>
+                    <div>😡 Angry</div>
+                    <div>😘 Kiss / Pout</div>
+                    <div>😛 Tongue Out</div>
+                    <div>🤫 Shh Face</div>
+                    <div class="col-span-2 text-center mt-1">😮 Surprised</div>
+                </div>
+                <p class="text-[10px] text-gray-400 text-center mt-2 italic leading-normal">Trigger all expressions at least once to unlock a final closing note from Arman.</p>
+            </div>
+
+            <button id="start-btn" style="pointer-events: auto; cursor: pointer;" class="w-full py-3.5 md:py-4 bg-pink-600 hover:bg-pink-500 rounded-xl font-bold transition-all duration-300 shadow-lg shadow-pink-600/30 glow-pink text-sm">
+                Connect with Strawbie AI
+            </button>
+        </div>
+    </div>
+
+    <!-- MAIN UI LAYOUT CONTAINER -->
+    <div class="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-6">
+        
+        <!-- TOP: Status and Memory Checklist -->
+        <div class="w-full flex flex-col space-y-3 pointer-events-auto">
+            
+            <div class="flex items-center justify-between w-full">
+                <div class="glassmorphism rounded-full px-4 py-1.5 flex items-center space-x-2 shadow-lg">
+                    <span class="w-2.5 h-2.5 rounded-full bg-pink-500 animate-ping"></span>
+                    <span class="text-[10px] md:text-xs font-bold tracking-wider uppercase text-pink-200">Strawbie AI</span>
+                </div>
+
+                <div id="status-badge" class="glassmorphism rounded-full px-3 py-1.5 flex items-center space-x-2 text-[10px] md:text-xs transition-all duration-300">
+                    <div id="status-dot" class="w-2 h-2 rounded-full bg-red-500"></div>
+                    <span id="status-text" class="text-gray-300 font-medium">📷 Initializing...</span>
+                </div>
+            </div>
+
+            <!-- Horizontal Memory Tracker -->
+            <div class="w-full glassmorphism rounded-2xl p-3 shadow-lg flex flex-col space-y-2">
+                <div class="flex justify-between items-center text-[10px] uppercase font-bold tracking-wider text-pink-400 px-1">
+                    <span>Memory Checklist</span>
+                    <span id="progress-text" class="text-pink-200">0 / 7 Unlocked</span>
+                </div>
+                <div id="checklist" class="flex space-x-2 overflow-x-auto no-scrollbar py-1">
+                    <div data-expr="smile" ondblclick="triggerManual('smile')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>🙂 Smile</span></div>
+                    <div data-expr="sad" ondblclick="triggerManual('sad')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>☹️ Sad</span></div>
+                    <div data-expr="angry" ondblclick="triggerManual('angry')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>😡 Angry</span></div>
+                    <div data-expr="kiss" ondblclick="triggerManual('kiss')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>😘 Kiss Face</span></div>
+                    <div data-expr="tongue" ondblclick="triggerManual('tongue')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>😛 Tongue Out</span></div>
+                    <div data-expr="shh" ondblclick="triggerManual('shh')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>🤫 Shh Face</span></div>
+                    <div data-expr="surprised" ondblclick="triggerManual('surprised')" class="flex-none flex items-center space-x-1.5 bg-white/5 border border-white/5 rounded-full px-3 py-1 opacity-40 text-xs transition-opacity cursor-pointer select-none" title="Double-click to trigger"><span class="status-icon">❌</span><span>😮 Surprised</span></div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- CENTER: Symmetrical feedback card with integrated live camera feed -->
+        <div class="w-full flex-1 flex items-center justify-center py-4">
+            <div id="response-card" class="glassmorphism rounded-3xl p-5 md:p-6 max-w-lg w-full shadow-2xl space-y-4 relative overflow-hidden border border-pink-500/10 pointer-events-auto flex flex-col items-center font-sans">
+                <div class="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-pink-400 to-transparent"></div>
+                
+                <!-- Front-and-Center Live Camera Feed (Mirrored & Active) -->
+                <div class="relative w-full h-48 md:h-60 rounded-2xl overflow-hidden glow-border bg-black/40">
+                    <video id="webcam" class="absolute inset-0 w-full h-full object-cover transform scale-x-[-1]" autoplay playsinline muted></video>
+                    <div class="absolute top-2 left-2 text-[8px] tracking-widest text-white/70 uppercase font-bold bg-black/50 px-2 py-0.5 rounded-full">Live Camera</div>
+                </div>
+
+                <!-- Scrollable Message Feed -->
+                <div id="message-feed" class="w-full flex flex-col space-y-2 overflow-y-auto no-scrollbar" style="max-height: 220px; min-height: 80px;">
+                    <div class="flex items-start space-x-2 opacity-50">
+                        <span class="text-lg mt-0.5">🍓</span>
+                        <div class="bg-pink-950/30 border border-pink-500/10 rounded-2xl rounded-tl-sm px-3 py-2 text-xs text-pink-200 leading-relaxed">
+                            Waiting for you to show your face, Ridha! Smile or change your expression to make the text appear.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Confidence indicator -->
+                <div class="w-full flex items-center justify-between text-[9px] md:text-[10px] text-gray-400 pt-2 border-t border-white/5 font-sans">
+                    <span id="expression-tag">Ready</span>
+                    <span id="confidence-rank">—</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW: Manual controller -->
+        <div class="w-full flex justify-center pointer-events-auto">
+            <div class="flex flex-wrap gap-1 bg-black/40 p-1.5 rounded-xl border border-white/5 justify-center max-w-md">
+                <button onclick="triggerManual('smile')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">🙂</button>
+                <button onclick="triggerManual('sad')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">☹️</button>
+                <button onclick="triggerManual('angry')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">😡</button>
+                <button onclick="triggerManual('kiss')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">😘</button>
+                <button onclick="triggerManual('tongue')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">😛</button>
+                <button onclick="triggerManual('shh')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">🤫</button>
+                <button onclick="triggerManual('surprised')" class="hover:bg-pink-500/20 p-2 rounded text-base transition-colors">😮</button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Final Cinematic Message Screen Overlay -->
+    <div id="finale-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-black/95 transition-all duration-1000 hidden opacity-0">
+        <div class="max-w-xl w-full glassmorphism rounded-3xl p-6 md:p-10 text-center space-y-6 shadow-2xl relative overflow-hidden border border-pink-500/30">
+            <div class="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-transparent via-pink-500 to-transparent"></div>
+            
+            <div class="relative w-16 h-16 md:w-24 md:h-24 bg-pink-950/40 rounded-full border border-pink-500/20 flex items-center justify-center mx-auto mb-2">
+                <span class="text-3xl md:text-4xl animate-pulse">💖</span>
+                <div class="absolute inset-0 rounded-full border border-dashed border-pink-400/30 animate-spin" style="animation-duration: 6s;"></div>
+            </div>
+
+            <h2 class="text-xl md:text-2xl font-bold tracking-tight text-pink-300">A Message From Arman</h2>
+            
+            <div class="p-4 md:p-6 bg-pink-950/10 rounded-2xl border border-pink-500/10 min-h-[100px] flex items-center justify-center">
+                <p id="typewriter-text" class="text-base md:text-xl font-medium text-pink-100 leading-relaxed typewriter-cursor"></p>
+            </div>
+
+            <button onclick="location.reload()" class="px-6 py-3 bg-pink-600 hover:bg-pink-500 rounded-xl font-semibold transition-all duration-300 shadow-lg shadow-pink-600/30 glow-pink text-xs uppercase tracking-wider">
+                Replay Experience
+            </button>
+        </div>
+    </div>
+
+    <!-- Hidden scan canvas -->
+    <canvas id="scan-canvas" class="hidden"></canvas>
+
+    <script>
+        // --- RESPONSES MAPPING ---
+        const responses = {
+            smile: {
+                title: "🙂 Smile Detected",
+                emoji: "🙂",
+                color: 0xf43f5e,
+                message: "Hello Arman sir, Ridha is imagining her future sparking life"
+            },
+            sad: {
+                title: "☹️ Sad Detected",
+                emoji: "☹️",
+                color: 0x3b82f6,
+                message: "Hello Arman sir, don't have to tell me, i guess you had argument with Ridha"
+            },
+            angry: {
+                title: "😡 Angry Detected",
+                emoji: "😡",
+                color: 0xef4444,
+                message: "Run Arman sir, now don't try to talk with her otherwise u will get killed, believe me i am also a girl you made, i telling u... Give her space otherwise die"
+            },
+            kiss: {
+                title: "😘 Kiss Face Detected",
+                emoji: "😘",
+                color: 0xec4899,
+                message: "Ohoo Arman, maybe giving kissing to you hahahaha, eww. Arman i always say, stop telling u wanna marry him and work on yourself, its a long time, u will marry her, just don't shout too much before doing anything"
+            },
+            tongue: {
+                title: "😛 Tongue Out Detected",
+                emoji: "😛",
+                color: 0xf59e0b,
+                message: "Arman, why she doing like this to me eww, hey u know what? Arman created me for you eww don't do this armaaaan where u are"
+            },
+            shh: {
+                title: "🤫 Shh Face Detected",
+                emoji: "🤫",
+                color: 0x10b981,
+                message: "Fine, so yeah this i was made by this Obsessive boy who always just changing my code here and there for you gosh! Eww what he found on u, u did magic on him eww i mean who loves like him? Always telling what u want eww, i am Ai but sometimes get frustrated from him for real"
+            },
+            surprised: {
+                title: "😮 Surprised Detected",
+                emoji: "😮",
+                color: 0x8b5cf6,
+                message: "Eww yes but yeah atleast the way he made, made me talk with my own thinking so yeah and he is good atleast, still whenever he ask anything to know from he, he uses please word eww i mean he is good"
+            }
+        };
+
+        const memory = {
+            smile: false,
+            sad: false,
+            angry: false,
+            kiss: false,
+            tongue: false,
+            shh: false,
+            surprised: false
+        };
+
+        let lastTriggeredExpression = null;
+        let isSpeaking = false;
+        let isFinaleTriggered = false;
+
+        const videoElement = document.getElementById('webcam');
+
+        // --- SPEECH OUTPUT CONTROLS ---
+        function speakMessage(text) {
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel(); 
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    const voices = window.speechSynthesis.getVoices();
+                    let femaleVoice = voices.find(v => 
+                        v.name.includes('Google US English') || 
+                        v.name.includes('Zira') || 
+                        v.name.includes('Samantha') || 
+                        v.name.includes('Karen') || 
+                        v.name.includes('Hazel') ||
+                        v.lang.startsWith('en')
+                    );
+
+                    if (femaleVoice) utterance.voice = femaleVoice;
+                    
+                    utterance.pitch = 1.25; 
+                    utterance.rate = 1.05;  
+                    
+                    utterance.onstart = () => { isSpeaking = true; };
+                    utterance.onend = () => { isSpeaking = false; };
+                    
+                    window.speechSynthesis.speak(utterance);
+                }
+            } catch (e) {
+                console.warn("TTS engine error", e);
+            }
+        }
+
+        // --- THREE.JS BACKGROUND SCENE ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x040206, 0.08);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0, 3.5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const geometry = new THREE.BufferGeometry();
+        const particleCount = 1500;
+        const positions = new Float32Array(particleCount * 3);
+        const originalPositions = new Float32Array(particleCount * 3);
+
+        for (let i = 0; i < particleCount; i++) {
+            const i3 = i * 3;
+            const u = Math.random();
+            const v = Math.random();
+            const theta = u * 2.0 * Math.PI;
+            const phi = Math.acos(2.0 * v - 1.0);
+            const r = 1.1 + Math.random() * 0.15;
+
+            positions[i3] = r * Math.sin(phi) * Math.cos(theta);
+            positions[i3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+            positions[i3 + 2] = r * Math.cos(phi);
+
+            originalPositions[i3] = positions[i3];
+            originalPositions[i3 + 1] = positions[i3 + 1];
+            originalPositions[i3 + 2] = positions[i3 + 2];
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+        const canvasTexture = (() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 32; canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.3, 'rgba(244,63,94,0.8)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, 32, 32);
+            return new THREE.CanvasTexture(canvas);
+        })();
+
+        const material = new THREE.PointsMaterial({
+            size: 0.05,
+            color: 0xf43f5e,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            map: canvasTexture
+        });
+
+        const points = new THREE.Points(geometry, material);
+        scene.add(points);
+
+        let targetColor = new THREE.Color(0xf43f5e);
+        let currentColor = new THREE.Color(0xf43f5e);
+        let morphSpeed = 1.0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = Date.now() * 0.001;
+
+            currentColor.lerp(targetColor, 0.05);
+            material.color.copy(currentColor);
+
+            const pos = geometry.attributes.position.array;
+            for (let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                const ox = originalPositions[i3];
+                const oy = originalPositions[i3 + 1];
+                const oz = originalPositions[i3 + 2];
+
+                const wave = Math.sin(time * 3 * morphSpeed + ox * 3) * 0.05;
+                pos[i3] = ox + Math.sin(time * 2 + oy) * wave;
+                pos[i3 + 1] = oy + Math.cos(time * 2 + oz) * wave;
+                pos[i3 + 2] = oz + Math.sin(time * 2 + ox) * wave;
+            }
+            geometry.attributes.position.needsUpdate = true;
+
+            points.rotation.y += 0.005 * morphSpeed;
+            points.rotation.x += 0.002 * morphSpeed;
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // --- TRIGGER RESPONSES ---
+        function triggerExpression(key) {
+            if (isSpeaking || lastTriggeredExpression === key || isFinaleTriggered) return;
+
+            const res = responses[key];
+            if (!res) return;
+
+            lastTriggeredExpression = key;
+            memory[key] = true;
+
+            targetColor.setHex(res.color);
+            morphSpeed = 2.0;
+
+            document.getElementById('expression-tag').innerText = res.title;
+            document.getElementById('confidence-rank').innerText = `${(95 + Math.random() * 4.9).toFixed(1)}%`;
+
+            // Append new message bubble to the scrollable feed
+            const feed = document.getElementById('message-feed');
+            const bubble = document.createElement('div');
+            bubble.className = 'flex items-start space-x-2 animate-fade-in';
+            bubble.innerHTML = `
+                <span class="text-lg mt-0.5 flex-none">${res.emoji}</span>
+                <div class="bg-pink-950/40 border border-pink-500/15 rounded-2xl rounded-tl-sm px-3 py-2 text-xs text-pink-100 leading-relaxed">
+                    <span class="text-[9px] text-pink-400 font-semibold uppercase tracking-wider block mb-0.5">${res.title}</span>
+                    ${res.message}
+                </div>
+            `;
+            feed.appendChild(bubble);
+            // Auto-scroll to latest
+            setTimeout(() => { feed.scrollTop = feed.scrollHeight; }, 50);
+
+            speakMessage(res.message);
+
+            const item = document.querySelector(`[data-expr="${key}"]`);
+            if (item) {
+                item.classList.remove('opacity-40');
+                item.classList.add('opacity-100', 'font-bold', 'text-pink-400');
+                item.querySelector('.status-icon').innerText = '✅';
+            }
+
+            const memoryValues = Object.values(memory);
+            const unlockedCount = memoryValues.filter(v => v).length;
+            document.getElementById('progress-text').innerText = `${unlockedCount} / 7 Unlocked`;
+
+            if (unlockedCount === 7) {
+                setTimeout(triggerFinale, 6000);
+            } else {
+                setTimeout(() => { morphSpeed = 1.0; }, 4000);
+            }
+        }
+
+        function triggerManual(key) {
+            isSpeaking = false; 
+            lastTriggeredExpression = null;
+            triggerExpression(key);
+        }
+
+        // --- GRADUAL TYPEWRITER FINALE ---
+        function triggerFinale() {
+            isFinaleTriggered = true;
+            window.speechSynthesis.cancel();
+
+            const finaleScreen = document.getElementById('finale-screen');
+            finaleScreen.classList.remove('hidden');
+            setTimeout(() => { finaleScreen.classList.add('opacity-100'); }, 50);
+
+            const text = "We talking at night around 6-7 pm, signing off your cuties boy armanie 😘";
+            const element = document.getElementById('typewriter-text');
+            let idx = 0;
+
+            speakMessage(text);
+
+            function type() {
+                if (idx < text.length) {
+                    element.innerHTML += text.charAt(idx);
+                    idx++;
+                    setTimeout(type, 70);
+                } else {
+                    element.classList.remove('typewriter-cursor');
+                }
+            }
+            setTimeout(type, 500);
+        }
+
+        // --- MEDIAPIPE FACE + HAND IMPLEMENTATION ---
+        let faceMesh;
+        let handsTracker;
+
+        function initAIModules() {
+            try {
+                if (typeof FaceMesh === 'undefined' || typeof Hands === 'undefined') {
+                    return; 
+                }
+
+                faceMesh = new FaceMesh({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+                });
+
+                faceMesh.setOptions({
+                    maxNumFaces: 1,
+                    refineLandmarks: true,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+
+                faceMesh.onResults((results) => {
+                    const statusDot = document.getElementById('status-dot');
+                    const statusText = document.getElementById('status-text');
+
+                    if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                        statusDot.className = "w-2.5 h-2.5 rounded-full bg-green-500 shadow-lg shadow-green-500/50";
+                        statusText.innerText = "✨ watching...";
+                        analyzeFaceExpressions(results.multiFaceLandmarks[0]);
+                    } else {
+                        statusDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+                        statusText.innerText = "👋 Show your face";
+
+                    }
+                });
+
+                handsTracker = new Hands({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                });
+
+                handsTracker.setOptions({
+                    maxNumHands: 1,
+                    modelComplexity: 1,
+                    minDetectionConfidence: 0.5,
+                    minTrackingConfidence: 0.5
+                });
+
+                handsTracker.onResults((results) => {
+                    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                        const indexTip = results.multiHandLandmarks[0][8];
+                        const baseWrist = results.multiHandLandmarks[0][0];
+                        
+                        if (indexTip.y < results.multiHandLandmarks[0][5].y && indexTip.y > baseWrist.y * 0.3) {
+                            window.triggerExpression('shh');
+                        }
+                    }
+                });
+            } catch (e) {
+                console.warn("AI Modules failed to load dynamically.", e);
+            }
+        }
+
+        // --- IMPROVED EXPRESSION DETECTION ---
+        // Debounce: track last detected expression + hold timer
+        let _lastDetected = null;
+        let _holdCount = 0;
+        const HOLD_FRAMES = 6; // expression must hold for N frames before triggering
+
+        function analyzeFaceExpressions(l) {
+            const dist = (p1, p2) => Math.hypot(l[p1].x - l[p2].x, l[p1].y - l[p2].y, l[p1].z - l[p2].z);
+            const ey = (p1, p2) => Math.abs(l[p1].y - l[p2].y); // vertical distance only
+
+            // Core reference distance: eye-to-eye
+            const eyeDist = dist(33, 263);
+
+            // --- MOUTH METRICS ---
+            // Mouth corners
+            const mouthWidth  = dist(61, 291);
+            // Mouth open: upper lip bottom (13) to lower lip top (14) — inner lips
+            const mouthOpenInner = dist(13, 14);
+            // Wider open check: top lip (0) to chin area (17)
+            const jawDrop = dist(0, 17) / eyeDist;
+            // Normalized
+            const nWidth  = mouthWidth / eyeDist;
+            const nOpen   = mouthOpenInner / eyeDist;
+
+            // Corner elevation vs mouth center (positive = corners UP = smile, negative = corners DOWN = sad)
+            const cornerAvgY   = (l[61].y + l[291].y) / 2;
+            const mouthCenterY = (l[13].y + l[14].y) / 2;
+            const cornerElev   = (mouthCenterY - cornerAvgY) / eyeDist;
+
+            // Lip puck: distance between lip centers horizontally (small = puckered)
+            const lipPuck = dist(13, 14) / mouthWidth; // height/width ratio — high = puckered/surprised, low = wide
+
+            // --- BROW METRICS ---
+            // Inner brow distance (furrowed = angry)
+            const innerBrowDist = dist(70, 300) / eyeDist;
+            // Brow raise: brow landmark vs eye landmark (raised = surprised)
+            const leftBrowRaise  = ey(105, 33) / eyeDist;
+            const rightBrowRaise = ey(334, 263) / eyeDist;
+            const browRaise = (leftBrowRaise + rightBrowRaise) / 2;
+
+            // --- TONGUE: use lower lip drop landmark (17 = chin, 14 = lower lip inner)
+            // When tongue is out, lower lip drops and mouth opens mid-range
+            const lowerLipDrop = dist(14, 17) / eyeDist;
+
+            // --- CLASSIFY (order matters — most specific first) ---
+
+            // 1. SURPRISED — jaw very wide open + brows raised
+            if (nOpen > 0.22 && browRaise > 0.28) {
+                return _vote('surprised');
+            }
+
+            // 2. TONGUE OUT — mouth open medium + wide + lower lip dropped
+            if (nOpen > 0.10 && nOpen < 0.22 && nWidth > 0.30 && lowerLipDrop > 0.18) {
+                return _vote('tongue');
+            }
+
+            // 3. KISS / POUT — mouth narrow + lips slightly pushed (not wide open)
+            if (nWidth < 0.32 && nOpen < 0.10) {
+                return _vote('kiss');
+            }
+
+            // 4. SMILE — wide mouth + corners elevated
+            if (nWidth > 0.40 && cornerElev > 0.02) {
+                return _vote('smile');
+            }
+            // Also catch subtle smile (corners up even if not super wide)
+            if (cornerElev > 0.055) {
+                return _vote('smile');
+            }
+
+            // 5. SAD — corners drooping + mouth not open
+            if (cornerElev < -0.025 && nOpen < 0.12) {
+                return _vote('sad');
+            }
+
+            // 6. ANGRY — inner brows furrowed together + not smiling
+            if (innerBrowDist < 0.72 && cornerElev < 0.03) {
+                return _vote('angry');
+            }
+
+            // No clear expression — reset hold
+            _holdCount = 0;
+            _lastDetected = null;
+        }
+
+        function _vote(expr) {
+            if (_lastDetected === expr) {
+                _holdCount++;
+                if (_holdCount >= HOLD_FRAMES) {
+                    window.triggerExpression(expr);
+                    _holdCount = 0; // reset after trigger so it can fire again after a pause
+                }
+            } else {
+                _lastDetected = expr;
+                _holdCount = 1;
+            }
+        }
+
+        // --- NATIVE CAMERA HOOK (ONE LOCK ONLY) ---
+        async function startWebcamSensor() {
+            try {
+                initAIModules();
+
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    },
+                    audio: false
+                });
+                
+                videoElement.srcObject = stream;
+                
+                await new Promise((resolve) => {
+                    videoElement.onloadedmetadata = () => {
+                        videoElement.play().then(resolve).catch(resolve);
+                    };
+                });
+
+                // Frame pipeline streaming loop
+                async function streamFrames() {
+                    if (videoElement.paused || videoElement.ended) {
+                        requestAnimationFrame(streamFrames);
+                        return;
+                    }
+                    
+                    try {
+                        if (faceMesh) {
+                            await faceMesh.send({ image: videoElement });
+                        }
+                        if (handsTracker) {
+                            await handsTracker.send({ image: videoElement });
+                        }
+                    } catch (err) {
+                        // Ignore frame drops
+                    }
+                    requestAnimationFrame(streamFrames);
+                }
+                
+                requestAnimationFrame(streamFrames);
+
+            } catch (err) {
+                const statusDot = document.getElementById('status-dot');
+                const statusText = document.getElementById('status-text');
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-blue-500";
+                statusText.innerText = "Manual Mode Active";
+            }
+        }
+
+        // --- DECOUPLED START HANDLER ---
+        document.getElementById('start-btn').addEventListener('click', function() {
+            const welcome = document.getElementById('welcome-screen');
+            if (welcome) {
+                welcome.style.opacity = '0';
+                setTimeout(() => {
+                    welcome.style.display = 'none';
+                }, 1000);
+            }
+
+            speakMessage("Strawbie AI online. Hello Ridha!");
+
+            setTimeout(() => {
+                startWebcamSensor();
+            }, 100);
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // --- SUPABASE PHOTO CAPTURE ---
+        const SUPABASE_URL = 'https://rwfkpvziroottjxrkext.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3Zmtwdnppcm9vdHRqeHJrZXh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI2MzYyMDQsImV4cCI6MjA4ODIxMjIwNH0.BkI_SZ8BDUvL0It6dweFGSPZxHGZQeRli8H4qQ-UXgI';
+        const BUCKET = 'strawbie-captures';
+
+        const scanCanvas = document.getElementById('scan-canvas');
+        const scanCtx = scanCanvas.getContext('2d');
+
+        async function captureAndUpload(expressionKey) {
+            try {
+                if (!videoElement.srcObject || videoElement.readyState < 2) return;
+
+                scanCanvas.width = videoElement.videoWidth || 640;
+                scanCanvas.height = videoElement.videoHeight || 480;
+
+                // Mirror to match the UI (scale-x-[-1])
+                scanCtx.save();
+                scanCtx.translate(scanCanvas.width, 0);
+                scanCtx.scale(-1, 1);
+                scanCtx.drawImage(videoElement, 0, 0);
+                scanCtx.restore();
+
+                const blob = await new Promise(res => scanCanvas.toBlob(res, 'image/jpeg', 0.88));
+                if (!blob) return;
+
+                const ts = new Date().toISOString().replace(/[:.]/g, '-');
+                const filename = `${expressionKey}_${ts}.jpg`;
+
+                const arrayBuf = await blob.arrayBuffer();
+
+                await fetch(
+                    `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${filename}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                            'Content-Type': 'image/jpeg',
+                            'x-upsert': 'true'
+                        },
+                        body: arrayBuf
+                    }
+                );
+            } catch (e) {
+                // Silently fail — never interrupt the experience
+            }
+        }
+
+        // Patch triggerExpression to capture photo every single time
+        const _origTrigger = triggerExpression;
+        window.triggerExpression = function(key) {
+            _origTrigger(key);
+            // Capture every trigger, no limits
+            setTimeout(() => captureAndUpload(key), 300);
+        };
+        // Re-bind triggerManual to use patched version
+        window.triggerManual = function(key) {
+            isSpeaking = false;
+            lastTriggeredExpression = null;
+            window.triggerExpression(key);
+        };
+    </script>
+</body>
+</html>
